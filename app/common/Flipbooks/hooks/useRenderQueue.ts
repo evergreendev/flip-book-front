@@ -86,6 +86,7 @@ function useRenderQueue(
     useEffect(() => {
         let isCancelled = false;
         const addPages = async () => {
+            let i = currentPage;
             await addPageToQueue(currentPage, true);
             if (isCancelled) return;
 
@@ -95,11 +96,34 @@ function useRenderQueue(
             await addPageToQueue(currentPage + 1, true);
             if (isCancelled) return;
 
-            // Keep preloading bounded; distant pages are queued when the reader approaches them.
-            for (let distance = 2; distance <= maxQueueLookAhead; distance++) {
+            let pagesAddedLeft = 0;
+            let pagesAddedRight = 0;
+
+            //First we add the pages to the right
+            while (i < maxPages && pagesAddedRight < maxQueueLookAhead) {
                 if (isCancelled) return;
-                await addPageToQueue(currentPage + distance);
-                await addPageToQueue(currentPage - distance);
+                i++;
+                if (await addPageToQueue(i)) {
+                    pagesAddedRight++;
+                }
+            }
+            i = currentPage;
+
+            //Then we look left
+            while (i >= 1 && pagesAddedLeft < maxQueueLookAhead) {
+                if (isCancelled) return;
+                i--;
+                if (await addPageToQueue(i, pagesAddedLeft < 2)) {
+                    pagesAddedLeft++;
+                }
+            }
+
+            i = 1;
+            //Then we add the rest
+            while (i < maxPages) {
+                if (isCancelled) return;
+                i++;
+                await addPageToQueue(i);
             }
         };
 

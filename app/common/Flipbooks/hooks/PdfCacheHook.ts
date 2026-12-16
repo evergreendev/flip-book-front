@@ -31,17 +31,20 @@ export function usePdfCache(maxCacheSize = 5, expirationTime = 10 * 60 * 1000) {
       return entry.pdf;
     }
 
-    // Register the promise before importing PDF.js so concurrent pages share one load.
-    const loadingPromise: Promise<PDFDocumentProxy> = (async () => {
-      // @ts-expect-error: TypeScript cannot verify dynamic import
-      const pdfJS = await import('pdfjs-dist/build/pdf');
-      pdfJS.GlobalWorkerOptions.workerSrc = window.location.origin + '/pdf.worker.min.mjs';
-      return pdfJS.getDocument({
-        url: pdfUrl,
-        cMapUrl: '/cmaps/',
-        cMapPacked: true
-      }).promise;
-    })();
+    // Import pdfjs dynamically
+    // @ts-expect-error: TypeScript cannot verify dynamic import
+    const pdfJS = await import('pdfjs-dist/build/pdf');
+
+    // Set worker source
+    pdfJS.GlobalWorkerOptions.workerSrc =
+        window.location.origin + '/pdf.worker.min.mjs';
+
+    // Create loading promise
+    const loadingPromise = pdfJS.getDocument({
+      url: pdfUrl,
+      cMapUrl: '/cmaps/',
+      cMapPacked: true
+    }).promise;
 
     // Add loading entry to cache
     cache.set(pdfUrl, {

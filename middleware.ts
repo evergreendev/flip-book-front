@@ -58,6 +58,6 @@ export async function middleware(req: NextRequest) {
 // Skip static files, _next, and API routes
 export const config = {
     matcher: [
-        '/((?!_next/|api/|favicon.ico|robots.txt|sitemap.xml|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico|css|js|mjs|pdf|bcmap|map|txt)).*)',
+        '/((?!_next/|api/|favicon.ico|robots.txt|sitemap.xml|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico|css|js|map|txt)).*)',
     ],
 }
