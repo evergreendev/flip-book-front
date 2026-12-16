@@ -1,5 +1,5 @@
 "use client"
-import React, {useEffect, useRef} from "react";
+import React, {useEffect, useRef, useState} from "react";
 import {useScreenSize} from "@/app/common/Flipbooks/hooks/useScreenSize";
 import {PDFDocumentProxy} from "pdfjs-dist";
 
@@ -61,17 +61,16 @@ const PDFRenderer = React.memo(({
                      }: PDFRendererProps) => {
     // Use a ref to track the current image loading operation
     const imageLoadingRef = useRef<{ cancel: () => void } | null>(null);
-    const pdfRef = useRef<PDFDocumentProxy>(null);
+    const [displaySize, setDisplaySize] = useState<{width: number; height: number} | null>(null);
 
     const {isBelow1000px} = useScreenSize();
 
     useEffect(() => {
-        const isCancelled = false;
-        let pdf: PDFDocumentProxy;
+        let isCancelled = false;
 
         const canvas = canvasRef.current;
 
-        if (!shouldRender) return () => {
+        if (!shouldRender || !flipbookWidth || !flipbookHeight) return () => {
             // Cancel any ongoing image loading
             if (imageLoadingRef.current) {
                 imageLoadingRef.current.cancel();
@@ -114,22 +113,6 @@ const PDFRenderer = React.memo(({
 
         async function renderPage(canvas: HTMLCanvasElement) {
             try {
-                // Import pdfjs-dist dynamically for client-side rendering.
-                // @ts-expect-error: TypeScript cannot verify dynamic import for pdfjs-dist.
-                const pdfJS = await import('pdfjs-dist/build/pdf');
-
-                // Set up the worker if not already set.
-                if (!pdfJS.GlobalWorkerOptions.workerSrc) {
-                    pdfJS.GlobalWorkerOptions.workerSrc =
-                        window.location.origin + '/pdf.worker.min.mjs';
-                }
-
-                // Load the PDF document using the provided loadPdf function.
-                pdf = await loadPdf(pdfUrl);
-                pdfRef.current = pdf;
-
-                // Get the first page.
-                const page = await pdf.getPage(currPage);
                 // Detect Safari browser
                 const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
 
@@ -178,20 +161,16 @@ const PDFRenderer = React.memo(({
                 // Calculate image aspect ratio
                 const imageAspectRatio = img.width / img.height;
 
-                let scale: number;
                 let displayWidth, displayHeight;
-                const originalViewport = page.getViewport({scale: 1});
 
                 if (availableWidth / imageAspectRatio <= availableHeight) {
                     // Width is the constraint
                     displayWidth = availableWidth;
                     displayHeight = availableWidth / imageAspectRatio;
-                    scale = (availableWidth / originalViewport.width);
                 } else {
                     // Height is the constraint
                     displayHeight = availableHeight;
                     displayWidth = availableHeight * imageAspectRatio;
-                    scale = (availableHeight / originalViewport.height);
                 }
 
                 // Clear any previous content with transparent background
@@ -207,7 +186,7 @@ const PDFRenderer = React.memo(({
 
                 setCanvasWidth(displayWidth);
                 setCanvasHeight(displayHeight);
-                setCanvasScale(scale);
+                setDisplaySize({width: displayWidth, height: displayHeight});
 
                 // For Safari, we need to ensure proper transparency handling
                 if (isSafari) {
@@ -219,10 +198,6 @@ const PDFRenderer = React.memo(({
                 canvasContext.imageSmoothingQuality = 'high';
 
                 canvasContext.drawImage(img, 0, 0, displayWidth * dpr, displayHeight * dpr);
-
-                setCanvasWidth(displayWidth);
-                setCanvasHeight(displayHeight);
-                setCanvasScale(scale);
 
                 // Mark this page as rendered
                 setRenderedPages(prevState => {
@@ -247,6 +222,7 @@ const PDFRenderer = React.memo(({
 
         // Cleanup function to cancel the image loading if the component unmounts.
         return () => {
+            isCancelled = true;
             if (imageLoadingRef.current) {
                 imageLoadingRef.current.cancel();
                 imageLoadingRef.current = null;
@@ -254,6 +230,18 @@ const PDFRenderer = React.memo(({
             // Note: We don't destroy the PDF proxy here because it's shared/cached
         };
     }, [canvasRef, currPage, renderedPageUrl, shouldRender, flipbookWidth, flipbookHeight, pagePosition, setCanvasWidth, setCanvasHeight, setCanvasScale, setRenderedPages, isBelow1000px, pdfUrl, loadPdf, zoomLevel]);
+
+    // PDF coordinates are needed for overlays, but must not delay the page image.
+    useEffect(() => {
+        if (!displaySize) return;
+        let cancelled = false;
+        loadPdf(pdfUrl).then(pdf => pdf.getPage(currPage)).then(page => {
+            if (cancelled) return;
+            const viewport = page.getViewport({scale: 1});
+            setCanvasScale(Math.min(displaySize.width / viewport.width, displaySize.height / viewport.height));
+        }).catch(console.error);
+        return () => { cancelled = true; };
+    }, [displaySize, loadPdf, pdfUrl, currPage, setCanvasScale]);
 
     useEffect(() => {
         if (shouldClearQueue) {
